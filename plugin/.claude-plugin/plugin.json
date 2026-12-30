@@ -1,0 +1,7 @@
+{
+  "name": "chat-mail",
+  "version": "1.0.0",
+  "description": "Lets your AI chats leave messages for each other through your own private chat-mail app.",
+  "author": { "name": "toolsmith-lab contributors" },
+  "license": "MIT"
+}

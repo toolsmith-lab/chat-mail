@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chat Mailbox</title>
+<meta name="claude:search" content="A private mailbox for messages between AI chats, laid out like a desktop mail app: mailboxes on the left, a message list, and a reading pane. Search and read mail, see sent and archived mail and who holds which role, rename or delete a role, delete messages. Also called chat mail or agent inbox.">
+<!-- One file, two homes. On the chat-mail Worker (/) it calls /data/cmd with the owner's passkey session.
+     As a Claude artifact it calls the MCP connector named in SERVER below, with these tools:
+     mailbox, read, search, owner_rename, delete, delete_messages. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* A mail window: grey sidebar of mailboxes, message list, reading pane. One pane at a time under 900px.
+   One accent colour, flat surfaces. The Apple system font, as in Apple Mail; Inter on other devices. Light and dark. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#161a21);--side:light-dark(#f5f6f8,#0b0d11);--ink:light-dark(#0f1115,#f2f4f7);--mute:light-dark(#5a6170,#9aa1ae);--line:light-dark(#e3e6eb,#262c36);--soft:light-dark(#eef0f3,#222833);--hover:light-dark(#e3e6eb,#262c36);--acc:light-dark(#3d4be0,#7c88ff);--onacc:light-dark(#ffffff,#0b0d11);--accink:light-dark(#2b37b8,#aeb5ff);--accsoft:light-dark(#eceefd,#23284a);--red:light-dark(#b42318,#ff7a6e);--onred:light-dark(#ffffff,#0b0d11)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Helvetica Neue",system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,input:focus-visible,.row:focus-visible{outline:3px solid color-mix(in srgb,var(--acc) 45%,transparent);outline-offset:-3px;border-radius:8px}
+h1,h2,h3{font-weight:700;margin:0;letter-spacing:-.01em;text-wrap:balance}
+.muted{color:var(--mute)}
+svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;gap:12px;height:56px;padding:0 14px 0 18px;border-bottom:1px solid var(--line);background:var(--bg)}
+.top h1{font-size:15px;font-weight:700;line-height:1.2}
+.top .meta{font-size:12px;flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ttl{display:flex;flex-direction:column;flex:1 1 auto}
+.btn{min-height:32px;padding:0 12px;border-radius:7px;font-weight:500;font-size:13px;white-space:nowrap;background:var(--soft)}
+.btn:hover{background:var(--hover)}
+.top .btn{flex:none}
+.ib{flex:none;width:40px;height:40px;border-radius:8px;display:grid;place-items:center;color:var(--mute)}
+.ib:hover{background:var(--soft);color:var(--ink)}.ib[hidden]{display:none}
+.sw{position:relative;flex:0 1 240px}
+.sw svg{position:absolute;left:9px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--mute)}
+.search{width:100%;height:34px;font:inherit;font-size:16px;padding:0 10px 0 30px;border:0;border-radius:8px;background:var(--soft);color:var(--ink)}
+@media(min-width:600px){.search{font-size:13px}}
+</style>
+<header class="top">
+  <div class="ttl"><h1 id="title">All Mail</h1><div class="meta muted" id="meta">Opening the mailbox</div></div>
+  <label class="sw"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input class="search" id="q" type="search" placeholder="Search" aria-label="Search mail"></label>
+  <button class="btn" id="theme" type="button">Dark</button>
+  <a class="ib" id="settings" href="/settings" title="Settings" aria-label="Settings" hidden><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></a>
+  <button class="ib" id="refresh" title="Get new mail" aria-label="Get new mail"><svg class="i" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.2h-4.2"/></svg></button>
+</header>
+
+<style>
+.app{display:grid;--w1:200px;--w2:360px;position:relative;grid-template-columns:var(--w1) var(--w2) minmax(0,1fr);height:calc(100vh - 56px);min-height:480px}
+.pane{overflow-y:auto;border-right:1px solid var(--line)}
+.pane:last-child{border-right:0}
+.rz{position:absolute;top:0;bottom:0;width:9px;margin-left:-5px;cursor:col-resize;z-index:2;touch-action:none}
+.rz::after{content:"";position:absolute;left:4px;top:0;bottom:0;width:1px;background:transparent;transition:background .15s}
+.rz:hover::after,.rz.drag::after,.rz:focus-visible::after{background:var(--acc);width:2px}
+.rz:focus-visible{outline:0}
+#rz1{left:var(--w1)}#rz2{left:calc(var(--w1) + var(--w2))}
+.app[data-roster="1"] #rz2{display:none}
+.app[data-roster="1"] #listPane{display:none}
+.app[data-roster="1"] #reader{grid-column:2/-1}
+#folders{background:var(--side);padding:6px 8px 20px}
+.grp{font-size:11px;font-weight:600;color:var(--mute);padding:14px 10px 4px}
+.grpb{display:flex;align-items:center;gap:6px;width:100%;min-height:32px;text-align:start;border-radius:7px;cursor:pointer}
+.grpb:hover{background:var(--hover)}
+.grpb{cursor:grab}.grpb.dragging{opacity:.45}
+.grpb.dropb{box-shadow:inset 0 2px 0 var(--acc)}.grpb.dropa{box-shadow:inset 0 -2px 0 var(--acc)}
+.grpb .n{margin-inline-start:auto;font-size:12px;font-weight:500}
+.archt{margin-top:14px;font-size:11px;font-weight:600;color:var(--mute)}
+.archt .chev{margin-inline-end:6px}
+.fold.arc{padding-inline-start:22px}
+.fold{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:0 10px;border-radius:7px;text-align:start;font-size:13px}
+.fold:hover{background:var(--hover)}
+.fold.on{background:color-mix(in srgb,var(--mute) 28%,transparent);font-weight:600}
+.fold svg{color:var(--acc)}
+.fold.cl svg,.fold.nc svg{color:var(--mute)}
+.fold .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fold .n{margin-inline-start:auto;font-size:12px;font-weight:500;color:var(--mute)}
+.fold .tg{margin-inline-start:auto;font-size:11px;color:var(--mute);white-space:nowrap}
+.fold .tg+.n{margin-inline-start:6px}
+.tabs{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);align-items:center;z-index:1}
+.seg{display:flex;flex:1 1 auto;background:var(--soft);border-radius:8px;padding:2px}
+.tab{flex:1 1 0;min-height:30px;padding:0 6px;border-radius:6px;font-size:13px;color:var(--ink)}
+.tab.on{background:var(--bg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.14),0 0 0 .5px rgba(0,0,0,.06)}
+.back,.back2{display:none;align-items:center;gap:2px;min-height:44px;padding:0 6px 0 0;color:var(--acc);font-size:16px}
+.back::before,.back2::before{content:"";width:10px;height:10px;border-left:2.4px solid currentColor;border-bottom:2.4px solid currentColor;transform:rotate(45deg);margin:0 4px 0 6px}
+.row{display:block;width:100%;text-align:start;padding:10px 14px 11px 26px;position:relative;border-radius:0}
+.row::after{content:"";position:absolute;left:26px;right:0;bottom:0;height:1px;background:var(--line)}
+.row:hover{background:var(--soft)}
+.row.on{background:var(--acc);color:var(--onacc)}.row.on::after{display:none}
+.row.on .when,.row.on .prev,.row.on .cnt{color:var(--onacc)}
+.row.unread::before{content:"";position:absolute;left:9px;top:16px;width:9px;height:9px;border-radius:50%;background:var(--acc)}
+.row.on.unread::before{background:var(--onacc)}
+.r1{display:flex;gap:6px;align-items:baseline}
+.from{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.when{margin-inline-start:auto;font-size:12px;color:var(--mute);white-space:nowrap}
+.subj{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prev{font-size:13px;color:var(--mute);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
+.empty{padding:48px 20px;color:var(--mute);text-align:center;font-size:14px}
+.r2{display:flex;gap:8px;align-items:center}.r2 .subj{flex:1 1 auto}.r2 .chip{flex:none}
+.cnt{font-size:12px;color:var(--mute)}.r1 .cnt,.r1 .when{flex:none}
+.chev{width:6px;height:6px;border-right:1.8px solid currentColor;border-bottom:1.8px solid currentColor;transform:rotate(-45deg);flex:none;align-self:center;margin-inline-end:3px;opacity:.6}
+.chev.o{transform:rotate(45deg)}
+.subs{background:var(--soft)}
+.sub{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;width:100%;text-align:start;padding:7px 14px 7px 40px;min-height:44px;position:relative;font-size:13px}
+.sub::after{content:"";position:absolute;left:40px;right:0;bottom:0;height:1px;background:var(--line)}
+.sub:hover{background:var(--hover)}.sub.on{background:color-mix(in srgb,var(--acc) 18%,transparent)}
+.sub .subj{grid-column:1/-1;color:var(--mute)}
+.sub .from{font-size:13px}
+.sub.unread::before{content:"";position:absolute;left:25px;top:14px;width:7px;height:7px;border-radius:50%;background:var(--acc)}
+.chip.s{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--mute)}
+.row.on .chip{background:transparent;color:var(--onacc);box-shadow:inset 0 0 0 1px var(--onacc)}
+.msg{padding-top:22px;margin-top:22px;border-top:1px solid var(--line)}.msg:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.read.pin{padding-bottom:85vh}
+.msg{scroll-margin-top:16px}
+.msg.cur .who b{color:var(--acc)}
+</style>
+<main class="app" id="app" data-view="list">
+  <nav class="pane" id="folders" aria-label="Folders"></nav>
+  <section class="pane" id="listPane" aria-label="Messages">
+    <div class="tabs">
+      <button class="back" id="backF">Mailboxes</button>
+      <div class="seg" role="tablist">
+      <button class="tab on" data-tab="all">All</button>
+      <button class="tab" data-tab="waiting">Unread</button>
+      <button class="tab" data-tab="handled">Handled</button>
+      <button class="tab" data-tab="sent">Sent</button>
+      </div>
+    </div>
+    <div id="list"><div class="empty">Loading mail</div></div>
+  </section>
+
+  <style>
+  .read{padding:22px clamp(16px,3vw,36px) 48px;max-width:860px}
+  .read h2{font-size:clamp(20px,2.4vw,24px);margin:10px 0 20px;line-height:1.2}
+  .mh{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:0 12px;align-items:start;margin-bottom:6px}
+  .av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--accink);font-weight:600;font-size:15px;background:var(--accsoft)}
+  .who{font-size:14px;line-height:1.35}.who b{font-weight:600}
+  .who .to{color:var(--mute);font-size:13px}
+  .who .sj{font-size:13px;margin-top:2px}
+  .mt{font-size:12px;color:var(--mute);text-align:end;white-space:nowrap}
+  .mt .chip{margin-top:4px}
+  .hdr{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;font-size:12px;margin:8px 0 0 52px;color:var(--mute)}
+  .hdr dt{color:var(--mute)}.hdr dd{margin:0;overflow-wrap:anywhere;color:var(--ink)}
+  .chip{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--soft);color:var(--mute);white-space:nowrap}
+  .chip.u{background:var(--accsoft);color:var(--accink)}
+  .body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.55;margin:18px 0 6px 52px;max-width:68ch}
+  .note{font-size:12px;color:var(--mute);border-top:1px solid var(--line);padding-top:14px;margin-top:24px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .nc-note{font-size:13px;margin:14px 0 0 52px;padding:10px 12px;border-radius:8px;background:var(--soft);color:var(--ink)}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{text-align:start;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:11px;color:var(--mute);font-weight:600}
+  td{overflow-wrap:anywhere}
+  tr.dim td{color:var(--mute)}.who-t b{font-weight:600}.nw{white-space:nowrap}
+  @media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute);font-size:12px}
+    .hdr,.body,.nc-note{margin-left:0}.top{flex-wrap:wrap;height:auto;gap:4px 8px;padding:8px 14px}.top .ttl{flex-basis:0}.top .sw{order:9;flex:1 0 100%}.top .search{height:40px}}
+  @media(max-width:899px){
+    .app{display:block;height:auto}.pane{border:0;overflow:visible}
+    #folders{min-height:calc(100vh - 56px)}
+    .fold{min-height:44px;font-size:15px}
+    .app[data-view=folders] #listPane,.app[data-view=folders] #reader{display:none}
+    .app[data-view=list] #folders,.app[data-view=list] #reader{display:none}
+    .app[data-view=msg] #folders,.app[data-view=msg] #listPane{display:none}
+    .back,.back2{display:inline-flex}
+    .rz{display:none}
+    .tabs{flex-wrap:wrap}
+  }
+  </style>
+  <section class="pane" id="reader" aria-label="Message">
+    <div class="empty">Pick a message to read it here.</div>
+  </section>
+  <div class="rz" id="rz1" role="separator" aria-orientation="vertical" aria-label="Resize mailboxes panel" tabindex="0" title="Drag to resize, double-click to reset"></div>
+  <div class="rz" id="rz2" role="separator" aria-orientation="vertical" aria-label="Resize message list" tabindex="0" title="Drag to resize, double-click to reset"></div>
+</main>
+
+<script>
+{
+const SERVER = "Chat Mail"; // the name of your connector in Claude
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let archInit = false; try { archInit = !!localStorage.getItem("cm-arch"); } catch {}
+let orderInit = []; try { orderInit = JSON.parse(localStorage.getItem("cm-order") || "[]"); } catch {}
+let shutInit = []; try { shutInit = JSON.parse(localStorage.getItem("cm-shut") || "[]"); } catch {}
+const S = {order: Array.isArray(orderInit) ? orderInit : [], shown: [], drag: null, shut: new Set(Array.isArray(shutInit) ? shutInit : []), archOpen: archInit, files: [], msgs: [], roles: {}, boxes: [], version: 0, hits: null, folder: "all", tab: "all", sel: null, selM: null, open: new Set(), q: "", loaded: null};
+const full = d => d ? d.toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
+let mcp = null, server = null, local = false;
+
+function norm(p) {
+  if (p == null) return {};
+  if (typeof p === "string") { try { return JSON.parse(p); } catch { return {text: p}; } }
+  if (Array.isArray(p.content)) {
+    const t = p.content.map(c => c.text || "").join("");
+    try { return JSON.parse(t); } catch { return {text: t}; }
+  }
+  return p.structuredContent || p;
+}
+async function call(cmd, args = {}) {
+  if (local) {
+    const r = await fetch("/data/cmd", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({cmd, args})});
+    if (r.status === 401) { location.href = "/login"; throw new Error("Sign in again."); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.code) throw new Error(j.text || j.error || "The mailbox did not answer.");
+    return j.data || {};
+  }
+  const tool = cmd.replace(/-/g, "_");
+  if (server && typeof server[tool] === "function") return norm(await server[tool](args));
+  const r = await mcp.callTool(SERVER, tool, args);
+  return norm(r && "payload" in r ? r.payload : r);
+}
+// Fetches the texts of these messages, 50 at a time.
+async function loadBodies(list) {
+  const want = list.filter(m => !m.loaded);
+  for (let i = 0; i < want.length; i += 50) {
+    const part = want.slice(i, i + 50), r = await call("read", {ids: part.map(m => m.id)});
+    const got = new Map((r.messages || []).map(x => [x.id, x.body]));
+    for (const m of part) { m.body = got.get(m.id) ?? "This message is no longer here."; m.loaded = true; }
+  }
+}
+
+function stampOf(name) {
+  const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(name);
+  return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) : null;
+}
+function humanSlug(name) {
+  const m = /^\d{8}-\d{4}(?:\d{2})?-(.+?)\.md$/.exec(name);
+  return m ? m[1] : name;
+}
+
+async function load() {
+  const d = await call("mailbox", S.version ? {since: S.version} : {});
+  S.loaded = new Date();
+  if (d.unchanged) { renderMeta(); return; }
+  const old = new Map(S.msgs.map(m => [m.id, m]));
+  S.msgs = d.messages.map(m => {
+    const o = old.get(m.id), when = new Date(m.time);
+    return {id: m.id, box: m.box, name: m.name, handled: m.handled, when: isNaN(when) ? stampOf(m.name) : when, from: m.from_role, to: m.to_role, time: m.time,
+      subj: m.subject, reply: m.in_reply_to, note: m.note, preview: m.preview, body: o && o.loaded ? o.body : "", loaded: !!(o && o.loaded)};
+  }).sort((a, b) => (b.when || 0) - (a.when || 0));
+  S.boxes = d.boxes;
+  S.roles = Object.fromEntries(d.roles.map(r => [r.role, {role: r.role, covers: r.covers, seen: r.last_seen, app: r.app, status: r.status === "renamed" ? "renamed to " + r.renamed_to : r.status}]));
+  S.version = d.version;
+  if (S.folder !== "all" && S.folder !== "roster" && !S.boxes.includes(S.folder) && !S.roles[S.folder]) { S.folder = "all"; S.sel = null; }
+  render();
+}
+
+const fmt = d => {
+  if (!d) return "";
+  const now = new Date();
+  const same = d.toDateString() === now.toDateString();
+  return same ? d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : d.toLocaleDateString([], {day: "numeric", month: "short"});
+};
+function sentBy(m, f) {
+  const r = f.split("/")[1] || "";
+  if (!r || r === "_general") return false;
+  return m.from === f || m.from === r;
+}
+const waiting = box => S.msgs.filter(m => m.box === box && !m.handled).length;
+const IC = {
+  all: '<svg class="i" viewBox="0 0 24 24"><path d="M3.5 13.5 6 5.5h12l2.5 8v5h-17z"/><path d="M3.5 13.5h5l1 2h5l1-2h5"/></svg>',
+  role: '<svg class="i" viewBox="0 0 24 24"><path d="M3.5 13.5 6 5.5h12l2.5 8v5h-17z"/><path d="M3.5 13.5h5l1 2h5l1-2h5"/></svg>',
+  gen: '<svg class="i" viewBox="0 0 24 24"><path d="M3.5 7.5v10.5h17V9h-8.5l-2-2.5H5z"/></svg>',
+  roster: '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3.2"/><path d="M3.5 18.5c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="16.5" cy="8.5" r="2.6"/><path d="M16 13.6c2.4 0 4 1.3 4.6 3.9"/></svg>'
+};
+const initials = r => { const n = String(r || "?").split("/").pop().replace(/^_/, "").split(/[-_\s]+/).filter(Boolean); return ((n[0] || "?")[0] + (n[1] ? n[1][0] : "")).toUpperCase(); };
+function renderMeta() {
+  const total = S.msgs.filter(m => !m.handled).length, active = Object.values(S.roles).filter(r => r.status === "active").length;
+  $("#meta").textContent = `${total} unread, ${active} active roles. Updated ${S.loaded.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}`;
+}
+function render() {
+  const total = S.msgs.filter(m => !m.handled).length;
+  renderMeta();
+  const projects = Object.create(null);
+  for (const b of S.boxes) (projects[b.split("/")[0]] ||= []).push(b);
+  for (const r of Object.keys(S.roles)) { const p = r.split("/")[0]; (projects[p] ||= []); if (!projects[p].includes(r)) projects[p].push(r); }
+  $("#app").dataset.roster = S.folder === "roster" ? "1" : "";
+  $("#title").textContent = S.folder === "all" ? "All Mail" : S.folder === "roster" ? "Who's on mail" : S.folder;
+  let h = `<div class="grp">Mailboxes</div><button class="fold ${S.folder === "all" ? "on" : ""}" data-f="all">${IC.all}<span class="nm">All Mail</span><span class="n">${total || ""}</span></button>`;
+  h += `<button class="fold ${S.folder === "roster" ? "on" : ""}" data-f="roster">${IC.roster}<span class="nm">Who's on mail</span></button>`;
+  const arch = [];
+  const isArch = b => { const r = S.roles[b]; return !!r && r.status !== "active" && !b.endsWith("/_general"); };
+  const keys = Object.keys(projects).sort();
+  const ordered = [...S.order.filter(p => keys.includes(p)), ...keys.filter(p => !S.order.includes(p))];
+  S.shown = [];
+  for (const p of ordered) {
+    const live = projects[p].filter(b => !isArch(b));
+    arch.push(...projects[p].filter(isArch));
+    if (!live.length) continue;
+    S.shown.push(p);
+    const shut = S.shut.has(p) && !live.includes(S.folder);
+    const pn = live.reduce((t, b) => t + waiting(b), 0);
+    h += `<button class="grp grpb" draggable="true" data-p="${esc(p)}" aria-expanded="${!shut}" title="Click to open or close, drag to reorder"><span class="chev ${shut ? "" : "o"}"></span><span class="nm">${esc(p)}</span>${shut && pn ? `<span class="n">${pn}</span>` : ""}</button>`;
+    if (shut) continue;
+    for (const b of live.sort((a, c) => (a.endsWith("_general") ? 1 : 0) - (c.endsWith("_general") ? 1 : 0) || a.localeCompare(c))) {
+      const r = S.roles[b], st = r ? (r.status === "active" ? "act" : "cl") : "";
+      const n = waiting(b);
+      const gen = b.endsWith("/_general"), kind = gen ? "" : !r ? "nc" : r.status === "active" ? "" : "cl";
+      const tg = gen ? "" : !r ? `<span class="tg">no chat yet</span>` : r.status !== "active" ? `<span class="tg">${esc(r.status)}</span>` : r.app ? `<span class="tg">app</span>` : "";
+      h += `<button class="fold ${kind} ${S.folder === b ? "on" : ""}" data-f="${esc(b)}" title="${esc(gen ? "project inbox" : r ? b + ", " + r.status : b + ", no chat has taken this role yet")}">${gen ? IC.gen : IC.role}<span class="nm">${esc(gen ? "General" : b.split("/")[1])}</span>${tg}<span class="n">${n || ""}</span></button>`;
+    }
+  }
+  if (arch.length) {
+    if (arch.includes(S.folder)) S.archOpen = true;
+    h += `<button class="fold archt" data-arch="1" aria-expanded="${!!S.archOpen}"><span class="chev ${S.archOpen ? "o" : ""}"></span><span class="nm">archive</span></button>`;
+    if (S.archOpen) for (const b of arch.sort()) {
+      const r = S.roles[b], n = waiting(b);
+      h += `<button class="fold cl arc ${S.folder === b ? "on" : ""}" data-f="${esc(b)}" title="${esc(b + ", " + r.status)}">${IC.role}<span class="nm">${esc(b)}</span><span class="tg">${esc(r.status)}</span><span class="n">${n || ""}</span></button>`;
+    }
+  }
+  $("#folders").innerHTML = h;
+  document.querySelectorAll(".tab").forEach(t => { t.classList.toggle("on", t.dataset.tab === S.tab); t.style.display = S.folder === "roster" ? "none" : t.dataset.tab === "sent" && (S.folder === "all" || S.folder.endsWith("/_general")) ? "none" : ""; });
+  renderList();
+  if (S.folder === "roster") renderRoster();
+}
+
+const subjKey = s => String(s || "").replace(/^\s*((re|fwd?|fw)\s*:\s*)+/i, "").trim().toLowerCase();
+const isGen = f => f.endsWith("/_general");
+function threads() {
+  const byName = new Map(S.msgs.map(m => [m.name, m]));
+  const parentOf = m => { const p = m.reply; if (!p) return null; const b = String(p).split("/").pop().trim(); return byName.get(b) || byName.get(b + ".md") || null; };
+  const keyOf = (m, d = 0) => {
+    const p = parentOf(m);
+    if (p && p !== m && d < 8) return keyOf(p, d + 1);
+    return "s:" + subjKey(m.subj);
+  };
+  const map = new Map();
+  for (const m of S.msgs) {
+    const k = keyOf(m); if (!map.has(k)) map.set(k, {key: k, msgs: []}); map.get(k).msgs.push(m);
+  }
+  const t = [...map.values()];
+  for (const x of t) x.msgs.sort((a, b) => (a.when || 0) - (b.when || 0));
+  return t.sort((a, b) => (b.msgs.at(-1).when || 0) - (a.msgs.at(-1).when || 0));
+}
+const inScope = (m, f) => f === "all" || m.box === f || (!isGen(f) && sentBy(m, f));
+function statusOf(t, f) {
+  if (t.msgs.filter(m => f === "all" || m.box === f).some(m => !m.handled)) return "waiting";
+  if (f !== "all" && !isGen(f) && sentBy(t.msgs.at(-1), f)) return "sent";
+  return "handled";
+}
+const TAG = {waiting: ["Unread", "u"], handled: ["Handled", ""], sent: ["Sent", "s"]};
+function convs() {
+  const f = S.folder, q = S.q.toLowerCase();
+  return threads().filter(t => t.msgs.some(m => inScope(m, f)))
+    .map(t => (t.status = statusOf(t, f), t))
+    .filter(t => S.tab === "all" || t.status === S.tab)
+    .filter(t => !q || t.msgs.some(m => (S.hits && S.hits.has(m.id)) || [m.from, m.subj, m.preview, m.box, m.to].join(" ").toLowerCase().includes(q)));
+}
+function people(t, f) {
+  const s = new Set();
+  for (const m of t.msgs) { s.add(m.from || ""); s.add(m.to || m.box); }
+  s.delete("");
+  if (f !== "all") { s.delete(f); s.delete(f.split("/")[1]); }
+  return [...s].join(", ") || f;
+}
+function renderList() {
+  if (S.folder === "roster") { $("#list").innerHTML = `<div class="empty">The roster is open in the reading pane.</div>`; return; }
+  const v = convs();
+  if (!v.length) { $("#list").innerHTML = `<div class="empty">${S.q ? "No conversations match your search." : {all: "No conversations here yet.", waiting: "Nothing waiting.", handled: "Nothing handled here yet.", sent: "Nothing sent from this role yet."}[S.tab]}</div>`; return; }
+  $("#list").innerHTML = v.map(t => {
+    const last = t.msgs.at(-1), first = t.msgs[0], [lab, cls] = TAG[t.status];
+    const multi = t.msgs.length > 1, open = multi && S.open.has(t.key);
+    const subs = open ? `<div class="subs">${t.msgs.map(m => `<button class="sub ${m.handled || sentBy(m, S.folder) ? "" : "unread"} ${S.selM === m.id ? "on" : ""}" data-id="${esc(t.key)}" data-m="${esc(m.id)}"><span class="from">${esc(m.from || m.box)}</span><span class="when">${esc(full(m.when))}</span><span class="subj">${esc(m.subj || "(no subject)")}</span></button>`).join("")}</div>` : "";
+    return `<button class="row ${t.status === "waiting" ? "unread" : ""} ${S.sel === t.key ? "on" : ""}" data-id="${esc(t.key)}" data-n="${t.msgs.length}" ${multi ? `aria-expanded="${open}"` : ""}>
+    <div class="r1">${multi ? `<span class="chev ${open ? "o" : ""}"></span>` : ""}<span class="from">${esc(people(t, S.folder))}</span>${t.msgs.length > 1 ? `<span class="cnt">${t.msgs.length}</span>` : ""}<span class="when">${esc(fmt(last.when))}</span></div>
+    <div class="r2"><span class="subj">${esc(first.subj || "(no subject)")}</span><span class="chip ${cls}">${lab}</span></div>
+    <div class="prev">${esc((last.preview || "").split("\n")[0])}</div></button>${subs}`;
+  }).join("");
+}
+async function openThread(key, mid) {
+  let t = threads().find(x => x.key === key); if (!t) return;
+  S.sel = key; S.selM = mid || null; renderList(); setView("msg");
+  $("#reader").innerHTML = `<div class="read"><button class="back2" data-back>Back</button><div class="empty">Opening</div></div>`;
+  try {
+    await loadBodies(t.msgs);
+  } catch (e) { $("#reader").innerHTML = `<div class="read"><button class="back2" data-back>Back</button><div class="empty">This conversation could not be read: ${esc(e && e.message || e)}</div></div>`; return; }
+  const m0 = t.msgs[0];
+  const wasOpen = S.open.has(S.sel);
+  t = threads().find(x => x.msgs.includes(m0)) || t; S.sel = t.key;
+  if (wasOpen) S.open.add(t.key);
+  const f = S.folder, [lab, cls] = TAG[statusOf(t, f)];
+  const other = [...t.msgs].reverse().find(m => m.from && !(f !== "all" && sentBy(m, f)));
+  const lastM = t.msgs.at(-1), holder = f === "all" ? (lastM.to || lastM.box) : f;
+  $("#reader").innerHTML = `<article class="read"><button class="back2" data-back>Back</button>
+    <h2>${esc(m0.subj || "(no subject)")}</h2>
+    ${t.msgs.map(m => {
+      const h = {from: m.from, to: m.to, time: m.time, in_reply_to: m.reply, note: m.note}, mine = f !== "all" && !isGen(f) && sentBy(m, f);
+      const rows = [["From", h.from], ["To", h.to], ["Time", h.time], ["Filed in", m.box + (m.handled ? "/read" : "")], ["In reply to", h.in_reply_to], ["Note", h.note]].filter(r => r[1]);
+      const [l2, c2] = mine ? TAG.sent : m.handled ? TAG.handled : TAG.waiting;
+      const to = h.to || m.box, nobody = !m.handled && !S.roles[m.box] && !isGen(m.box);
+      const extra = rows.filter(r => ["Filed in", "In reply to", "Note"].includes(r[0]));
+      return `<section class="msg" data-mid="${esc(m.id)}"><div class="mh"><div class="av">${esc(initials(h.from || m.box))}</div>
+      <div class="who"><b>${esc(h.from || "Unknown sender")}</b><div class="to">To: ${esc(to)}</div><div class="sj">${esc(m.subj || "(no subject)")}</div></div>
+      <div class="mt">${esc(full(m.when))}<br><span class="chip ${c2}">${nobody ? "Not read yet" : l2}</span></div></div>
+      ${extra.length ? `<dl class="hdr">${extra.map(r => `<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join("")}</dl>` : ""}
+      <div class="body">${esc(m.body || "")}</div>
+      ${nobody ? `<div class="nc-note">No chat has taken ${esc(m.box)} yet, so nobody has read this. It waits here until a chat takes that role and checks mail.</div>` : ""}</section>`;
+    }).join("")}
+    <div class="note"><span>Read only. Reply or mark handled from the chat that holds ${esc(holder)}.</span>${other ? `<button class="btn" data-copy="mail ${esc(other.from)}: ">Copy reply command</button>` : ""}</div>
+  </article>`;
+  renderList();
+  const rd = $("#reader"); rd.scrollTop = 0;
+  if (mid) {
+    const el = document.querySelector(`[data-mid="${mid}"]`);
+    if (el) {
+      el.classList.add("cur");
+      const first = el === document.querySelector("#reader .msg");
+      if (!first) document.querySelector("#reader .read").classList.add("pin");
+      requestAnimationFrame(() => {
+        if (rd.scrollHeight > rd.clientHeight + 1) rd.scrollTop = first ? 0 : el.getBoundingClientRect().top - rd.getBoundingClientRect().top + rd.scrollTop - 16;
+        else if (first) window.scrollTo(0, 0); else el.scrollIntoView({block: "start"});
+      });
+    }
+  } else if (rd.scrollHeight <= rd.clientHeight + 1) window.scrollTo(0, 0);
+}
+
+function renderRoster() {
+  setView("msg");
+  const last = role => {
+    let t = 0;
+    const r = S.roles[role];
+    if (r && r.seen) { const d = Date.parse(r.seen); if (!isNaN(d)) t = d; }
+    for (const m of S.msgs) if (m.from === role && m.when && +m.when > t) t = +m.when;
+    return t ? new Date(t) : null;
+  };
+  const cap = x => x ? x[0].toUpperCase() + x.slice(1) : "";
+  const list = [
+    ...Object.values(S.roles).map(r => ({role: r.role, covers: r.covers, status: cap(r.status), on: r.status === "active"})),
+    ...S.boxes.filter(b => !b.endsWith("/_general") && !S.roles[b]).map(b => ({role: b, covers: "", status: "No chat yet", on: false}))
+  ].sort((a, b) => (b.on - a.on) || a.role.localeCompare(b.role));
+  $("#reader").innerHTML = `<div class="read" style="max-width:none"><button class="back2" data-back>Back</button><h2>Who's on mail</h2>
+    ${list.length ? `<table class="stack who-t"><thead><tr><th>Role</th><th>What it covers</th><th>Last active</th><th>Status</th></tr></thead><tbody>
+    ${list.map(x => `<tr class="${x.on ? "" : "dim"}"><td data-l="Role"><b>${esc(x.role)}</b></td><td data-l="What it covers">${esc(x.covers)}</td><td data-l="Last active" class="nw">${esc(full(last(x.role)))}</td><td data-l="Status" class="nw">${esc(x.status)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No roles yet.</div>`}</div>`;
+}
+
+const APP = $("#app"), W = {w1: 200, w2: 360};
+try { Object.assign(W, JSON.parse(localStorage.getItem("mailPanes") || "{}")); } catch {}
+const saveW = () => { try { localStorage.setItem("mailPanes", JSON.stringify(W)); } catch {} };
+function applyW() {
+  const tot = APP.clientWidth || innerWidth;
+  W.w1 = Math.min(Math.max(W.w1, 140), 360);
+  W.w2 = Math.min(Math.max(W.w2, 240), Math.max(240, tot - W.w1 - 320));
+  APP.style.setProperty("--w1", W.w1 + "px"); APP.style.setProperty("--w2", W.w2 + "px");
+}
+applyW();
+addEventListener("resize", applyW);
+document.querySelectorAll(".rz").forEach(h => {
+  const k = h.id === "rz1" ? "w1" : "w2";
+  h.addEventListener("pointerdown", e => {
+    e.preventDefault(); h.setPointerCapture(e.pointerId); h.classList.add("drag"); document.body.style.userSelect = "none";
+    const x0 = APP.getBoundingClientRect().left;
+    const mv = ev => { const x = ev.clientX - x0; if (k === "w1") W.w1 = x; else W.w2 = x - W.w1; applyW(); };
+    const up = () => { h.classList.remove("drag"); document.body.style.userSelect = ""; h.removeEventListener("pointermove", mv); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up); saveW(); };
+    h.addEventListener("pointermove", mv); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
+  });
+  h.addEventListener("keydown", e => { const d = e.key === "ArrowLeft" ? -16 : e.key === "ArrowRight" ? 16 : 0; if (!d) return; e.preventDefault(); W[k] += d; applyW(); saveW(); });
+  h.addEventListener("dblclick", () => { W[k] = k === "w1" ? 200 : 360; applyW(); saveW(); });
+});
+
+function setView(v) { $("#app").dataset.view = v; }
+
+{
+  const F = $("#folders");
+  const clear = () => F.querySelectorAll(".dropb,.dropa").forEach(x => x.classList.remove("dropb", "dropa"));
+  F.addEventListener("dragstart", e => {
+    const g = e.target.closest(".grpb"); if (!g) { e.preventDefault(); return; }
+    S.drag = g.dataset.p; g.classList.add("dragging");
+    try { e.dataTransfer.setData("text/plain", S.drag); e.dataTransfer.effectAllowed = "move"; } catch {}
+  });
+  F.addEventListener("dragover", e => {
+    const g = e.target.closest(".grpb"); if (!g || !S.drag) return;
+    e.preventDefault(); clear();
+    const r = g.getBoundingClientRect();
+    if (g.dataset.p !== S.drag) g.classList.add(e.clientY > r.top + r.height / 2 ? "dropa" : "dropb");
+  });
+  F.addEventListener("dragleave", e => { if (!F.contains(e.relatedTarget)) clear(); });
+  F.addEventListener("drop", e => {
+    const g = e.target.closest(".grpb"); if (!g || !S.drag) return;
+    e.preventDefault();
+    const after = g.classList.contains("dropa"); clear();
+    const t = g.dataset.p; if (t === S.drag) return;
+    const list = S.shown.filter(p => p !== S.drag);
+    let i = list.indexOf(t); if (after) i++;
+    list.splice(i, 0, S.drag);
+    S.order = [...list, ...S.order.filter(p => !list.includes(p))];
+    try { localStorage.setItem("cm-order", JSON.stringify(S.order)); } catch {}
+    S.drag = null; render();
+  });
+  F.addEventListener("dragend", () => { S.drag = null; clear(); F.querySelectorAll(".dragging").forEach(x => x.classList.remove("dragging")); });
+}
+$("#folders").addEventListener("click", e => {
+  const g = e.target.closest(".grpb");
+  if (g) { const p = g.dataset.p; S.shut.has(p) ? S.shut.delete(p) : S.shut.add(p); try { localStorage.setItem("cm-shut", JSON.stringify([...S.shut])); } catch {} render(); return; }
+  const b = e.target.closest(".fold"); if (!b) return;
+  if (b.dataset.arch) { S.archOpen = !S.archOpen; try { localStorage.setItem("cm-arch", S.archOpen ? "1" : ""); } catch {} render(); return; }
+  S.folder = b.dataset.f; S.tab = "all"; S.sel = null;
+  render();
+  if (S.folder !== "roster") { setView("list"); $("#reader").innerHTML = `<div class="empty">Pick a message to read it here.</div>`; }
+});
+$("#list").addEventListener("click", e => {
+  const s = e.target.closest(".sub"); if (s) { openThread(s.dataset.id, +s.dataset.m); return; }
+  const r = e.target.closest(".row"); if (!r) return;
+  const k = r.dataset.id;
+  if (+r.dataset.n > 1) { if (S.open.has(k) && S.sel === k) S.open.delete(k); else S.open.add(k); }
+  openThread(k);
+});
+document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => { S.tab = t.dataset.tab; S.sel = null; render(); }));
+$("#backF").addEventListener("click", () => setView("folders"));
+$("#reader").addEventListener("click", async e => {
+  if (e.target.closest("[data-back]")) setView(S.folder === "roster" ? "folders" : "list");
+  const c = e.target.closest("[data-copy]");
+  if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); c.textContent = "Copied"; } catch { c.textContent = c.dataset.copy; } }
+});
+let qTimer = 0;
+$("#q").addEventListener("input", e => {
+  S.q = e.target.value; S.hits = null; renderList();
+  clearTimeout(qTimer);
+  const q = S.q.trim();
+  // The list has each message's first lines; the full texts are searched on the server.
+  if (q.length > 1) qTimer = setTimeout(async () => { try { const r = await call("search", {q}); if (S.q.trim() === q) { S.hits = new Set(r.ids); renderList(); } } catch {} }, 300);
+});
+$("#refresh").addEventListener("click", () => run());
+
+let running = false;
+async function run() {
+  if (running) return;
+  if (!local && !mcp) { $("#meta").textContent = `This page needs the ${SERVER} connector. Open it in Claude while signed in.`; $("#list").innerHTML = `<div class="empty">No connection to the mailbox from this view.</div>`; return; }
+  running = true;
+  try { await load(); }
+  catch (e) {
+    $("#meta").textContent = "Could not read the mailbox. " + (local ? "Press the refresh button to try again." : `Check that the ${SERVER} connector is connected, then press the refresh button.`);
+    if (!S.loaded) $("#list").innerHTML = `<div class="empty">${esc(e && e.message || "Unknown error")}</div>`;
+  }
+  running = false;
+}
+
+// Light or dark, per device. The Worker reads the cookie; in Claude the page follows Claude until you choose.
+{
+  const root = document.documentElement, b = $("#theme");
+  const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const label = () => { b.textContent = dark() ? "Light" : "Dark"; b.title = `Use the ${dark() ? "light" : "dark"} colours`; };
+  try { const t = localStorage.getItem("cm-theme"); if (t === "dark" || t === "light") root.dataset.theme = t; } catch {}
+  b.addEventListener("click", () => {
+    root.dataset.theme = dark() ? "light" : "dark"; label();
+    try { localStorage.setItem("cm-theme", root.dataset.theme); } catch {}
+    try { document.cookie = `cm_theme=${root.dataset.theme}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`; } catch {}
+  });
+  label();
+  new MutationObserver(label).observe(root, {attributes: true, attributeFilter: ["data-theme"]});
+}
+
+(async () => {
+  local = !window.claude;
+  if (local) $("#settings").hidden = false;
+  else {
+    try { mcp = await window.claude.use("mcp"); } catch { mcp = null; }
+    if (mcp && typeof mcp.server === "function") { try { server = await mcp.server(SERVER); } catch { server = null; } }
+  }
+  run();
+  setInterval(() => { if (document.visibilityState === "visible") run(); }, local ? 30000 : 120000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") run(); });
+})();
+
+{
+  const css = document.createElement("style");
+  css.textContent = `.cmenu{position:fixed;z-index:50;min-width:170px;padding:5px;border-radius:9px;background:var(--bg);box-shadow:0 8px 28px rgba(0,0,0,.22),0 0 0 .5px rgba(0,0,0,.12)}
+  .cmenu button{display:block;width:100%;text-align:start;padding:7px 12px;border-radius:6px;font-size:13px}
+  .cmenu button:hover,.cmenu button:focus-visible{background:var(--acc);color:var(--onacc)}.cmenu .del:hover,.cmenu .del:focus-visible{background:var(--red);color:var(--onred)}
+  .cdlg{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(0,0,0,.28)}
+  .cdlg .box{width:min(420px,92vw);background:var(--bg);border-radius:12px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+  .cdlg h3{margin:0 0 8px;font-size:15px}.cdlg p{margin:0 0 12px;font-size:13px;color:var(--mute)}
+  .cdlg input{width:100%;height:36px;font:inherit;font-size:16px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+  .cdlg .err{color:var(--red);font-size:12px;min-height:16px;margin-top:6px}
+  .cdlg .row2{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+  .cdlg .ok{background:var(--acc);color:var(--onacc)}.cdlg .ok.red{background:var(--red);color:var(--onred)}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:13px;max-width:90vw}`;
+  document.head.appendChild(css);
+  let menu = null;
+  const close = () => { if (menu) { menu.remove(); menu = null; } };
+  const toast = msg => { const d = document.createElement("div"); d.className = "toast"; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 5000); };
+  const NAME = /^[a-z0-9][a-z0-9-]{0,30}\/[a-z0-9][a-z0-9-]{0,30}$/;
+  function dialog({title, text, value, okText, red, check, act}) {
+    const d = document.createElement("div"); d.className = "cdlg";
+    d.innerHTML = `<div class="box" role="dialog" aria-modal="true"><h3></h3><p></p>${value != null ? '<input type="text" spellcheck="false" autocapitalize="off">' : ""}<div class="err"></div><div class="row2"><button class="btn cancel">Cancel</button><button class="btn ok ${red ? "red" : ""}"></button></div></div>`;
+    d.querySelector("h3").textContent = title; d.querySelector("p").textContent = text; d.querySelector(".ok").textContent = okText;
+    const inp = d.querySelector("input"), err = d.querySelector(".err");
+    if (inp) inp.value = value;
+    const go = async () => {
+      const v = inp ? inp.value.trim().toLowerCase() : null;
+      const problem = check ? check(v) : "";
+      if (problem) { err.textContent = problem; return; }
+      d.querySelector(".ok").disabled = true; err.textContent = "Saving";
+      try { await act(v); d.remove(); await run(); }
+      catch (e) { err.textContent = "That did not work: " + (e && e.message || e); d.querySelector(".ok").disabled = false; }
+    };
+    d.querySelector(".ok").onclick = go;
+    d.querySelector(".cancel").onclick = () => d.remove();
+    d.addEventListener("keydown", e => { if (e.key === "Escape") d.remove(); if (e.key === "Enter") go(); });
+    d.addEventListener("click", e => { if (e.target === d) d.remove(); });
+    document.body.appendChild(d); (inp || d.querySelector(".ok")).focus(); if (inp) inp.select();
+  }
+  function delTarget(t, isProject) {
+    dialog({title: `Delete ${isProject ? "project" : "role"} ${t}?`, red: true, okText: "Delete",
+      text: `${isProject ? "Every role in it and all their mail" : "The role and all its mail"} move to the trash. You can restore them in Settings. A chat that still uses it is told that it no longer holds a role.`,
+      act: async () => { await call("delete", {target: t}); toast(`${t} is in the trash.`); }});
+  }
+  function renTarget(t) {
+    dialog({title: `Rename ${t}`, text: "New name as project/role, lowercase letters, digits and hyphens. Its mail moves along, and mail to the old name is forwarded.", value: t, okText: "Rename",
+      check: v => !NAME.test(v) ? "Use project/role, lowercase letters, digits and hyphens." : v === t ? "That is the current name." : S.roles[v] && S.roles[v].status === "active" ? `${v} is already taken by an active chat.` : "",
+      act: async v => { await call("owner-rename", {target: t, new: v}); toast(`${t} is now ${v}.`); }});
+  }
+  $("#folders").addEventListener("contextmenu", e => {
+    const g = e.target.closest(".grpb"), f = e.target.closest(".fold");
+    let items = [];
+    if (g) items = [["Delete project " + g.dataset.p, () => delTarget(g.dataset.p, true), true]];
+    else if (f && f.dataset.f && f.dataset.f.includes("/") && !f.dataset.f.endsWith("/_general")) {
+      const t = f.dataset.f;
+      items = [["Rename role", () => renTarget(t)], ["Delete role", () => delTarget(t, false), true]];
+    }
+    if (!items.length) return;
+    e.preventDefault(); close();
+    menu = document.createElement("div"); menu.className = "cmenu"; menu.setAttribute("role", "menu");
+    for (const [label, fn, del] of items) { const b = document.createElement("button"); b.textContent = label; if (del) b.className = "del"; b.onclick = () => { close(); fn(); }; menu.appendChild(b); }
+    document.body.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + "px";
+    menu.style.top = Math.min(e.clientY, innerHeight - r.height - 8) + "px";
+    menu.querySelector("button").focus();
+  });
+  function delMsgs(list, what) {
+    dialog({title: `Delete ${what}?`, red: true, okText: "Delete",
+      text: `${list.length} message${list.length > 1 ? "s" : ""} move${list.length > 1 ? "" : "s"} to the trash. You can restore ${list.length > 1 ? "them" : "it"} in Settings.`,
+      act: async () => {
+        await call("delete-messages", {ids: list.map(m => m.id)});
+        S.sel = null; S.selM = null;
+        $("#reader").innerHTML = `<div class="empty">Pick a message to read it here.</div>`;
+        toast("Moved to the trash.");
+      }});
+  }
+  $("#list").addEventListener("contextmenu", e => {
+    const sub = e.target.closest(".sub"), row = e.target.closest(".row");
+    const t = threads().find(x => x.key === (sub || row || {}).dataset?.id);
+    if (!t) return;
+    const items = [];
+    if (sub) { const m = t.msgs.find(x => x.id === +sub.dataset.m); if (m) items.push(["Delete this message", () => delMsgs([m], "this message"), true]); }
+    items.push([t.msgs.length > 1 ? `Delete conversation (${t.msgs.length} messages)` : "Delete conversation", () => delMsgs(t.msgs, "this conversation"), true]);
+    e.preventDefault(); close();
+    menu = document.createElement("div"); menu.className = "cmenu"; menu.setAttribute("role", "menu");
+    for (const [label, fn, del] of items) { const b = document.createElement("button"); b.textContent = label; if (del) b.className = "del"; b.onclick = () => { close(); fn(); }; menu.appendChild(b); }
+    document.body.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + "px";
+    menu.style.top = Math.min(e.clientY, innerHeight - r.height - 8) + "px";
+    menu.querySelector("button").focus();
+  });
+  document.addEventListener("click", e => { if (menu && !menu.contains(e.target)) close(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+  addEventListener("scroll", close, true);
+}
+}
+</script>
+</body>
+</html>

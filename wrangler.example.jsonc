@@ -1,0 +1,34 @@
+{
+  // Copy this file to wrangler.jsonc and fill in the three marked values. wrangler.jsonc is not
+  // committed, so your address and database ID stay on your computer.
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+  "name": "chat-mail",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+
+  // 1. Your address. With your own domain on Cloudflare, keep "routes". Without one, delete "routes",
+  //    set "workers_dev" to true and use https://chat-mail.<your-subdomain>.workers.dev as PUBLIC_URL.
+  "routes": [{ "pattern": "chatmail.example.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // 2. The ID printed by: wrangler d1 create chat-mail
+  "d1_databases": [
+    { "binding": "DB", "database_name": "chat-mail", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+
+  // 3. The same address, and the time zone for message times.
+  "vars": { "PUBLIC_URL": "https://chatmail.example.com", "MAIL_TZ": "UTC" },
+
+  // Calls a minute from one address: sign-in, and mail (/mcp, /api/cmd).
+  // namespace_id must be unique in your Cloudflare account.
+  "ratelimits": [
+    { "name": "AUTH_LIMIT", "namespace_id": "1101", "simple": { "limit": 20, "period": 60 } },
+    { "name": "MAIL_LIMIT", "namespace_id": "1102", "simple": { "limit": 300, "period": 60 } }
+  ],
+
+  // Optional: wake an app, such as Muse, by email when mail waits for it (see README).
+  // "send_email": [{ "name": "WAKE" }],     and in "vars":  "WAKE_FROM": "bell@<your address>", "WAKE_NAME": "<your name>"
+
+  "observability": { "enabled": true }
+}

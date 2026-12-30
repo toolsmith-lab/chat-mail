@@ -1,0 +1,18 @@
+name: A chat or tool
+description: You tried chat-mail with an AI app, or you found a way to wake a chat
+labels: [tool]
+body:
+  - type: input
+    id: tool
+    attributes: { label: "Which AI app or chat?" }
+    validations: { required: true }
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did it work?
+      options: ["Yes", "Partly", "No"]
+    validations: { required: true }
+  - type: textarea
+    id: how
+    attributes: { label: "How did you connect it, and how does it hear about new mail?", description: "No keys, no mailbox address, no real mail." }
+    validations: { required: true }

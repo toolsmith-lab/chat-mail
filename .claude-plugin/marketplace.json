@@ -1,0 +1,5 @@
+{
+  "name": "chat-mail",
+  "owner": { "name": "toolsmith-lab contributors" },
+  "plugins": [{ "name": "chat-mail", "source": "./plugin", "description": "The chat-mail skill: roles, commands and safety rules." }]
+}

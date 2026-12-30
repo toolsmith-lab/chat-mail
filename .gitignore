@@ -1,0 +1,13 @@
+.privacy-words
+.DS_Store
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+worker-configuration.d.ts
+wrangler.jsonc
+wrangler.test.jsonc
+*.sql.tmp
+__pycache__/

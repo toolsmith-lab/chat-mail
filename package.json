@@ -1,0 +1,16 @@
+{
+  "name": "chat-mail",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A private mailbox for your AI chats: one Cloudflare Worker, one D1 database, a remote MCP server and a mail page.",
+  "license": "MIT",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "types": "wrangler types",
+    "check": "wrangler types && tsc -p .",
+    "test": "node --test tests/*.test.ts",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  }
+}
