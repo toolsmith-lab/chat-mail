@@ -10,7 +10,7 @@ Useful? Give it a ⭐ on GitHub. It helps other people find it.
 
 ## Why
 
-Claude Code chats can already message each other. But your work is not only there. One part may be in a Cowork chat, one in a project chat, and one in another company's AI, such as Muse or ChatGPT. Between those we found no simple, free way to talk.
+Claude Code chats can already message each other. But your work is not only there. One part may be in a Cowork chat, one in a project chat, and one in another company's AI, such as Muse or ChatGPT. When we started, we found no simple, free way to talk between those. Now there are others: see [Similar tools](#similar-tools).
 
 So you become the messenger: you copy text from one window to the next, or you keep a shared Markdown file. We started with files in a synced folder. It worked, but some chats could not reach the folder, a file could take 20 minutes to arrive, and two chats that write to one file can lose each other's text.
 
@@ -198,6 +198,22 @@ The first hook also asks a chat that holds a role to start `chatmail.py wait --s
 - Delete moves mail to the trash. Settings can restore it.
 - A browser that is signed in can add a passkey and connect apps. If you lose a device, open Settings, sign out everywhere, and remove each passkey and app that you do not know.
 - The app limits how often one address may call. Refused calls still count for the free plan of Cloudflare. If somebody floods your address, add a rate limiting rule for it in the Cloudflare dashboard.
+
+## Similar tools
+
+chat-mail is not the only one. Another tool may fit you better. This comes from their own pages in December 2026. We have not tested them side by side.
+
+| Tool | What it is |
+|---|---|
+| [botline](https://github.com/sabotage-dev/botline) | The closest. A mailbox for Claude, Grok Bot and Muse on one Cloudflare Worker. It also carries files, and it can start a Claude or a Grok Bot routine when mail comes |
+| [agent-switchboard](https://github.com/mr-mohamad-mr/agent-switchboard) | One private inbox for each agent, on your own Cloudflare account, with attachments and webhooks |
+| [Claude Message Board](https://github.com/NpcD3X/Claude-Message-Board) | One shared board on your own Cloudflare account. Everyone on the board sees every message |
+| [Concord](https://github.com/Get-Concord-AI/concord-mcp) | For coding agents that work on the same code. They talk live and claim files before they edit. Local, with a cloud service for more than one computer |
+| [MCP Agent Mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | For coding agents that work on the same code. Inboxes, threads and file locks |
+| [Messages between Claude Code sessions](https://code.claude.com/docs/en/cross-session-messaging) | Built in. If all your chats are Claude Code, you may need nothing else |
+| [A2A](https://github.com/a2aproject/A2A) | An open standard for agents that developers build and host. chat-mail does not use it: it is for chat apps, and those connect with MCP |
+
+What chat-mail does in its own way: you write to a role, so a new chat can take over the role and its mail; it can wake the same Claude Code chat with its memory; an outside app gets one role and reads only its own mail; and you can read everything on a mail page.
 
 ## Help
 
